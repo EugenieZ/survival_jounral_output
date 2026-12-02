@@ -1,0 +1,40 @@
+{
+  "_captured_at": "2026-12-02T11:30:07.714590Z",
+  "_captured_run_id": "r_dbb67cb27e374b778ce6815806f9fe72",
+  "status": "ok",
+  "exit_code": 1,
+  "log_contains": [
+    "NOTE: There were 90 observations read from the data set WORK.STROKE.",
+    "NOTE: There were 90 observations read from the data set WORK.STROKE.",
+    "NOTE: There were 90 observations read from the data set WORK.CATHLAB_STOKE.",
+    "NOTE: There were 90 observations read from the data set WORK.STROKE."
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [
+      "Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.",
+      "The variable death_1y in the DROP, KEEP, or RENAME list has never been referenced."
+    ],
+    "runtime_warnings": [
+      "Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.",
+      "The variable death_1y in the DROP, KEEP, or RENAME list has never been referenced.",
+      "Variable parameter already exists on file WORK.DEATH.",
+      "Variable label already exists on file WORK.DEATH.",
+      "Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.",
+      "The variable mi_1y in the DROP, KEEP, or RENAME list has never been referenced.",
+      "Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.",
+      "The variable mi_1y in the DROP, KEEP, or RENAME list has never been referenced.",
+      "Variable parameter already exists on file WORK.MI.",
+      "Variable label already exists on file WORK.MI.",
+      "Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.",
+      "The variable cva_1y in the DROP, KEEP, or RENAME list has never been referenced.",
+      "Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.",
+      "The variable cva_1y in the DROP, KEEP, or RENAME list has never been referenced.",
+      "Variable parameter already exists on file WORK.CVA.",
+      "Variable label already exists on file WORK.CVA."
+    ]
+  }
+}
