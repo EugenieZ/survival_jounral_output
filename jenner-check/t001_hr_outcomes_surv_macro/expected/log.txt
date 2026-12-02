@@ -1,0 +1,579 @@
+1          options obs=100; /* cap input rows for the captured run */
+NOTE: Option OBS changed to 100.
+2
+3          /* mock cohort standing in for the analyst's private data (60 rows, deterministic) */
+4          data stroke ;
+5          	do unitno = 1 to 90 ;
+6          		cerebrovasculardisease = (ranuni(11) < 0.3) ;
+7          		sex = (ranuni(12) < 0.5) ;
+8          		race_eth = 1 + floor(3 * ranuni(13)) ;
+9          		age = 45 + floor(40 * ranuni(14)) ;
+10         		peripheralarterialdisease = (ranuni(15) < 0.2) ;
+11         		atrialfibrillation = (ranuni(16) < 0.25) ;
+12         		anemia = (ranuni(17) < 0.3) ;
+13         		multivessel = (ranuni(18) < 0.5) ;
+14         		calcification = floor(3 * ranuni(19)) ;
+15         		tt_death_1y = 10 + floor(355 * ranuni(21)) ;
+16         		death_1y = (ranuni(22) < 0.2 + 0.1 * cerebrovasculardisease) ;
+17         		tt_mi_1y = 10 + floor(355 * ranuni(23)) ;
+18         		mi_1y = (ranuni(24) < 0.2) ;
+19         		tt_cva_1y = 10 + floor(355 * ranuni(25)) ;
+20         		cva_1y = (ranuni(26) < 0.15 + 0.15 * cerebrovasculardisease) ;
+21         		output ;
+22         	end ;
+23         run ;
+NOTE: DATA WORK.STROKE
+
+
+NOTE: The data set WORK.STROKE has 90 observations and 16 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+24
+25         data cathlab_stoke ;
+26         	set stroke ;
+27         	if cerebrovasculardisease = 0 then strata = "Strata_1" ;
+28         	else if cerebrovasculardisease = 1 then strata = "Strata_2" ;
+29         	if death_1y = 1 or mi_1y = 1 or cva_1y = 1 then comp2_1y = 1 ;
+30         	else comp2_1y = 0 ;
+31         	tt_comp2_1y = MIN(tt_death_1y, tt_mi_1y, tt_cva_1y) ;
+32         run ;
+NOTE: DATA WORK.CATHLAB_STOKE
+
+
+NOTE: There were 90 observations read from the data set WORK.STROKE.
+NOTE: The data set WORK.CATHLAB_STOKE has 90 observations and 19 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+33
+34         * Strata: cerebrovasculardisease ;
+35         data stroke ;
+36         	set stroke ;
+37         	if cerebrovasculardisease = 0 then strata = "Strata_1" ;
+38         	else if cerebrovasculardisease = 1 then strata = "Strata_2" ;
+39         run ;
+NOTE: DATA WORK.STROKE
+
+
+NOTE: There were 90 observations read from the data set WORK.STROKE.
+NOTE: The data set WORK.STROKE has 90 observations and 17 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+40
+41         * derive varibal;
+42         data cathlab_stoke;
+43         	set cathlab_stoke ;
+44         	if calcification in (1, 2) then calc = 1 ;
+45         	if calcification = 0 then calc = 0 ;
+46         run ;
+NOTE: DATA WORK.CATHLAB_STOKE
+
+
+NOTE: There were 90 observations read from the data set WORK.CATHLAB_STOKE.
+NOTE: The data set WORK.CATHLAB_STOKE has 90 observations and 20 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+47
+48         * derive varibal comp2_1y and tt_comp2_1y ;
+49         data stroke;
+50         	set stroke ;
+51         	if death_1y = 1 or mi_1y = 1 or cva_1y = 1 then comp2_1y = 1 ;
+52         	else comp2_1y = 0 ;
+53         	tt_comp2_1y = MIN(tt_death_1y, tt_mi_1y, tt_cva_1y) ;
+54         run ;
+NOTE: DATA WORK.STROKE
+
+
+NOTE: There were 90 observations read from the data set WORK.STROKE.
+NOTE: The data set WORK.STROKE has 90 observations and 19 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+55
+56         proc sql noprint ;
+57         SELECT COUNT(unitno)INTO: cat1
+58         FROM cathlab_stoke
+59         WHERE strata = "Strata_1" ;
+60
+61         SELECT COUNT(unitno)INTO: cat2
+62         FROM cathlab_stoke
+63         WHERE strata = "Strata_2" ;
+64         quit ;
+65
+66         proc sort data=cathlab_stoke ; by strata ; run ;
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+NOTE: PROC SORT data=WORK.CATHLAB_STOKE
+
+NOTE: There were 90 observations read from the data set WORK.CATHLAB_STOKE.
+NOTE: The data set WORK.CATHLAB_STOKE has 90 observations and 20 variables.
+NOTE: PROC SORT statement used.
+67
+68
+69         %macro surv (outds=, vart=, vare=, label=) ;
+70
+71         * count number for specific survival outcome ;
+72         proc freq data=cathlab_stoke NOPRINT ;
+73         table strata*&vare / out=m_&outds ;
+74         run ;
+75
+76         * derive failure rates ;
+77         proc lifetest data=cathlab_stoke method=km intervals=(0 to 366) OUTSURV = rate;
+78         	time &vart*&vare(0);
+79         	strata strata ;
+80         run;
+81
+82         proc sort data= rate; where survival NE . ; by strata &vart ; run ;
+83
+84         data rate(keep = strata survival failure) ;
+85         	set rate ;
+86         	by strata &vart ;
+87         	if last.strata ;
+88         	failure = 1-survival ;
+89         run ;
+90
+91         data m_&outds ;
+92         	merge m_&outds rate ;
+93         	by strata ;
+94         	n = cats(put(count, 4.0))||" ("||cats(put(failure*100, 4.1))||")" ;
+95         run ;
+96
+97         proc transpose data= m_&outds out= m_&outds(keep = &vare strata_1 strata_2) ;
+98         	where &vare = 1 ;
+99         	id strata ;
+100        	var n ;
+101        	by &vare ;
+102        run ;
+103
+104        * unadjusted cox model ;
+105        ods output ParameterEstimates = p_&outds(keep = parameter ProbChiSq HazardRatio HRLowerCL HRUpperCL label) ;
+106        proc phreg data= cathlab_stoke ;
+107        	class cerebrovasculardisease(ref = '0') ;
+108        	model &vart*&vare(0) = cerebrovasculardisease / risklimits;
+109        	*hazardratio cerebrovasculardisease / CL=WALD ;
+110        run ;
+111
+112        * adjusted cox mode ;
+113        ods output ParameterEstimates = p_&outds._adjust(keep = parameter ProbChiSq HazardRatio HRLowerCL HRUpperCL label) ;
+114        proc phreg data= cathlab_stoke ;
+115        	class cerebrovasculardisease(ref = '0') sex(ref = '0') race_eth ;
+116        	model &vart*&vare(0) = cerebrovasculardisease age sex race_eth
+117        	peripheralarterialdisease atrialfibrillation anemia multivessel calc / risklimits;
+118        	*hazardratio cerebrovasculardisease / CL=WALD ;
+119        run ;
+120        ods output close ;
+121
+122        data p_&outds._adjust ;
+123        	set p_&outds._adjust ;
+124        	where parameter = "cerebrovasculardisea" ;
+125        	rename ProbChiSq= Probadjust HazardRatio= HRadjust HRLowerCL= lciadjust HRUpperCL= uciadjust ;
+126        run ;
+127
+128        %macro add_lab(inds=, var=, label_=) ;
+129        data &inds(drop = &var) ;
+130        length parameter $200. label $200. ;
+131        	set &inds ;
+132        	parameter = "&var." ;
+133        	label = &label_ ;
+134        run ;
+135        %mend add_lab ;
+136
+137        %add_lab(inds= m_&outds, var= &vare, label_= &label)  ;
+138        %add_lab(inds= p_&outds, var= &vare, label_= &label)  ;
+139        %add_lab(inds= p_&outds._adjust, var= &vare, label_= &label)  ;
+140
+141        proc sql noprint ;
+142        create table &outds as
+143        	select *
+144        	from m_&outds
+145
+146        	left join p_&outds
+147        	on m_&outds..parameter = p_&outds..parameter
+148
+149        	left join p_&outds._adjust
+150        	on m_&outds..parameter = p_&outds._adjust.parameter ;
+151
+152        quit ;
+153
+154        data &outds ;
+155        length hr_ci ci_adjust $20. ;
+156        	set &outds ;
+157        	hr_ci = put(HazardRatio, 4.2)||" ("||put(HRLowerCL, 4.2)||"-"||put(HRUpperCL, 4.2)||")" ;
+158        	hrci_adjust = put(HRadjust, 4.2)||" ("||put(lciadjust, 4.2)||"-"||put(uciadjust, 4.2)||")" ;
+159        run ;
+160
+161
+162        %mend surv ;
+163
+164        %surv(outds=death, vart=tt_death_1y, vare=death_1y, label="Death") ;
+NOTE: PROC FREQ
+NOTE: Output dataset WORK.M_DEATH has 4 observations and 4 variables.
+NOTE: PROC FREQ statement used.
+NOTE: PROC LIFETEST data=WORK.CATHLAB_STOKE
+
+NOTE: OUTSURV dataset 'WORK.RATE' written.
+NOTE: ODS plot written: ./ods_output/survival_strata.svg
+NOTE: PROC LIFETEST completed.
+NOTE: PROC SORT data=WORK.RATE
+
+NOTE: There were 21 observations read from the data set WORK.RATE.
+      WHERE survival not = .;
+NOTE: The data set WORK.RATE has 21 observations and 9 variables.
+NOTE: PROC SORT statement used.
+NOTE: DATA WORK.RATE
+
+
+NOTE: There were 21 observations read from the data set WORK.RATE.
+NOTE: The data set WORK.RATE has 2 observations and 3 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.M_DEATH
+
+NOTE: At least one W.D format was too small for the number to be printed. The decimal may be shifted by the "BEST" format.
+
+NOTE: There were 4 observations read from the data set WORK.M_DEATH.
+NOTE: There were 2 observations read from the data set WORK.RATE.
+NOTE: The data set WORK.M_DEATH has 4 observations and 7 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC TRANSPOSE data=WORK.M_DEATH
+
+NOTE: The data set WORK.M_DEATH has 1 observations and 3 variables.
+NOTE: ODS OUTPUT: PARAMETERESTIMATES -> WORK.P_DEATH
+NOTE: PROC PHREG data=WORK.CATHLAB_STOKE
+
+NOTE: ODS OUTPUT: ParameterEstimates written to WORK.P_DEATH
+NOTE: ODS OUTPUT: PARAMETERESTIMATES -> WORK.P_DEATH_ADJUST
+NOTE: PROC PHREG data=WORK.CATHLAB_STOKE
+
+NOTE: ODS OUTPUT: ParameterEstimates written to WORK.P_DEATH_ADJUST
+NOTE: ODS OUTPUT: All output destinations closed.
+NOTE: DATA WORK.P_DEATH_ADJUST
+
+
+NOTE: There were 1 observations read from the data set WORK.P_DEATH_ADJUST.
+      WHERE parameter='cerebrovasculardisea';
+NOTE: The data set WORK.P_DEATH_ADJUST has 1 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.M_DEATH
+
+
+NOTE: There were 1 observations read from the data set WORK.M_DEATH.
+NOTE: The data set WORK.M_DEATH has 1 observations and 4 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.P_DEATH
+
+WARNING: Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.
+WARNING: The variable death_1y in the DROP, KEEP, or RENAME list has never been referenced.
+
+NOTE: There were 1 observations read from the data set WORK.P_DEATH.
+NOTE: The data set WORK.P_DEATH has 1 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.P_DEATH_ADJUST
+
+WARNING: Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.
+WARNING: The variable death_1y in the DROP, KEEP, or RENAME list has never been referenced.
+
+NOTE: There were 1 observations read from the data set WORK.P_DEATH_ADJUST.
+NOTE: The data set WORK.P_DEATH_ADJUST has 1 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SQL 
+
+WARNING: Variable parameter already exists on file WORK.DEATH.
+WARNING: Variable label already exists on file WORK.DEATH.
+NOTE: Table WORK.DEATH created, with 1 rows and 12 columns.
+NOTE: PROC SQL statement used.
+NOTE: DATA WORK.DEATH
+
+NOTE: Variable ci_adjust is uninitialized.
+
+NOTE: There were 1 observations read from the data set WORK.DEATH.
+NOTE: The data set WORK.DEATH has 1 observations and 15 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+165        %surv(outds=mi, vart=tt_mi_1y, vare=mi_1y, label="Myocardial infarction") ;
+NOTE: PROC FREQ
+NOTE: Output dataset WORK.M_MI has 4 observations and 4 variables.
+NOTE: PROC FREQ statement used.
+NOTE: PROC LIFETEST data=WORK.CATHLAB_STOKE
+
+NOTE: OUTSURV dataset 'WORK.RATE' written.
+NOTE: ODS plot written: ./ods_output/survival_strata1.svg
+NOTE: PROC LIFETEST completed.
+NOTE: PROC SORT data=WORK.RATE
+
+NOTE: There were 20 observations read from the data set WORK.RATE.
+      WHERE survival not = .;
+NOTE: The data set WORK.RATE has 20 observations and 9 variables.
+NOTE: PROC SORT statement used.
+NOTE: DATA WORK.RATE
+
+
+NOTE: There were 20 observations read from the data set WORK.RATE.
+NOTE: The data set WORK.RATE has 2 observations and 3 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.M_MI
+
+
+NOTE: There were 4 observations read from the data set WORK.M_MI.
+NOTE: There were 2 observations read from the data set WORK.RATE.
+NOTE: The data set WORK.M_MI has 4 observations and 7 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC TRANSPOSE data=WORK.M_MI
+
+NOTE: The data set WORK.M_MI has 1 observations and 3 variables.
+NOTE: ODS OUTPUT: PARAMETERESTIMATES -> WORK.P_MI
+NOTE: PROC PHREG data=WORK.CATHLAB_STOKE
+
+NOTE: ODS OUTPUT: ParameterEstimates written to WORK.P_MI
+NOTE: ODS OUTPUT: PARAMETERESTIMATES -> WORK.P_MI_ADJUST
+NOTE: PROC PHREG data=WORK.CATHLAB_STOKE
+
+NOTE: ODS OUTPUT: ParameterEstimates written to WORK.P_MI_ADJUST
+NOTE: ODS OUTPUT: All output destinations closed.
+NOTE: DATA WORK.P_MI_ADJUST
+
+
+NOTE: There were 1 observations read from the data set WORK.P_MI_ADJUST.
+      WHERE parameter='cerebrovasculardisea';
+NOTE: The data set WORK.P_MI_ADJUST has 1 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.M_MI
+
+
+NOTE: There were 1 observations read from the data set WORK.M_MI.
+NOTE: The data set WORK.M_MI has 1 observations and 4 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.P_MI
+
+WARNING: Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.
+WARNING: The variable mi_1y in the DROP, KEEP, or RENAME list has never been referenced.
+
+NOTE: There were 1 observations read from the data set WORK.P_MI.
+NOTE: The data set WORK.P_MI has 1 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.P_MI_ADJUST
+
+WARNING: Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.
+WARNING: The variable mi_1y in the DROP, KEEP, or RENAME list has never been referenced.
+
+NOTE: There were 1 observations read from the data set WORK.P_MI_ADJUST.
+NOTE: The data set WORK.P_MI_ADJUST has 1 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SQL 
+
+WARNING: Variable parameter already exists on file WORK.MI.
+WARNING: Variable label already exists on file WORK.MI.
+NOTE: Table WORK.MI created, with 1 rows and 12 columns.
+NOTE: PROC SQL statement used.
+NOTE: DATA WORK.MI
+
+NOTE: Variable ci_adjust is uninitialized.
+
+NOTE: There were 1 observations read from the data set WORK.MI.
+NOTE: The data set WORK.MI has 1 observations and 15 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+166        %surv(outds=cva, vart=tt_cva_1y, vare=cva_1y, label="Stroke") ;
+NOTE: PROC FREQ
+NOTE: Output dataset WORK.M_CVA has 4 observations and 4 variables.
+NOTE: PROC FREQ statement used.
+NOTE: PROC LIFETEST data=WORK.CATHLAB_STOKE
+
+NOTE: OUTSURV dataset 'WORK.RATE' written.
+NOTE: ODS plot written: ./ods_output/survival_strata2.svg
+NOTE: PROC LIFETEST completed.
+NOTE: PROC SORT data=WORK.RATE
+
+NOTE: There were 17 observations read from the data set WORK.RATE.
+      WHERE survival not = .;
+NOTE: The data set WORK.RATE has 17 observations and 9 variables.
+NOTE: PROC SORT statement used.
+NOTE: DATA WORK.RATE
+
+
+NOTE: There were 17 observations read from the data set WORK.RATE.
+NOTE: The data set WORK.RATE has 2 observations and 3 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.M_CVA
+
+
+NOTE: There were 4 observations read from the data set WORK.M_CVA.
+NOTE: There were 2 observations read from the data set WORK.RATE.
+NOTE: The data set WORK.M_CVA has 4 observations and 7 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC TRANSPOSE data=WORK.M_CVA
+
+NOTE: The data set WORK.M_CVA has 1 observations and 3 variables.
+NOTE: ODS OUTPUT: PARAMETERESTIMATES -> WORK.P_CVA
+NOTE: PROC PHREG data=WORK.CATHLAB_STOKE
+
+NOTE: ODS OUTPUT: ParameterEstimates written to WORK.P_CVA
+NOTE: ODS OUTPUT: PARAMETERESTIMATES -> WORK.P_CVA_ADJUST
+NOTE: PROC PHREG data=WORK.CATHLAB_STOKE
+
+NOTE: ODS OUTPUT: ParameterEstimates written to WORK.P_CVA_ADJUST
+NOTE: ODS OUTPUT: All output destinations closed.
+NOTE: DATA WORK.P_CVA_ADJUST
+
+
+NOTE: There were 1 observations read from the data set WORK.P_CVA_ADJUST.
+      WHERE parameter='cerebrovasculardisea';
+NOTE: The data set WORK.P_CVA_ADJUST has 1 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.M_CVA
+
+
+NOTE: There were 1 observations read from the data set WORK.M_CVA.
+NOTE: The data set WORK.M_CVA has 1 observations and 4 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.P_CVA
+
+WARNING: Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.
+WARNING: The variable cva_1y in the DROP, KEEP, or RENAME list has never been referenced.
+
+NOTE: There were 1 observations read from the data set WORK.P_CVA.
+NOTE: The data set WORK.P_CVA has 1 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.P_CVA_ADJUST
+
+WARNING: Multiple lengths were specified for the variable Label by input data set(s). This can cause truncation of data.
+WARNING: The variable cva_1y in the DROP, KEEP, or RENAME list has never been referenced.
+
+NOTE: There were 1 observations read from the data set WORK.P_CVA_ADJUST.
+NOTE: The data set WORK.P_CVA_ADJUST has 1 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SQL 
+
+WARNING: Variable parameter already exists on file WORK.CVA.
+WARNING: Variable label already exists on file WORK.CVA.
+NOTE: Table WORK.CVA created, with 1 rows and 12 columns.
+NOTE: PROC SQL statement used.
+NOTE: DATA WORK.CVA
+
+NOTE: Variable ci_adjust is uninitialized.
+NOTE: At least one W.D format was too small for the number to be printed. The decimal may be shifted by the "BEST" format.
+
+NOTE: There were 1 observations read from the data set WORK.CVA.
+NOTE: The data set WORK.CVA has 1 observations and 15 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+167
+168        * append all sub-datasets ;
+169        data surv_outcome(keep = parameter label strata_1 strata_2 hr_ci p hrci_adjust p_adjust) ;
+170        	set death mi cva ;
+171        	if ProbChiSq NE . then do ;
+172        		if ProbChiSq < 0.001 then p = "<0.001" ;
+173        		if ProbChiSq >= 0.001 then p = put(ProbChiSq, 5.3) ;
+174        	end ;
+175        	if Probadjust NE . then do ;
+176        		if Probadjust < 0.001 then p_adjust = "<0.001" ;
+177        		if Probadjust >= 0.001 then p_adjust = put(Probadjust, 5.3) ;
+178        	end ;
+179        run ;
+NOTE: DATA WORK.SURV_OUTCOME
+
+
+NOTE: There were 1 observations read from the data set WORK.DEATH.
+NOTE: There were 1 observations read from the data set WORK.MI.
+NOTE: There were 1 observations read from the data set WORK.CVA.
+NOTE: The data set WORK.SURV_OUTCOME has 3 observations and 8 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+180
+181        * output rtf table ;
+182        ods listing close;
+183        ods escapechar='^';
+184        options papersize=letter orientation=portrait nocenter
+185        LEFTMARGIN=0.25in RIGHTMARGIN=0.25in TOPMARGIN=0.25in BOTTOMMARGIN=0.25in
+186        nodate nonumber;
+NOTE: Option PAPERSIZE changed to LETTER.
+NOTE: Option ORIENTATION changed to PORTRAIT.
+NOTE: Option LEFTMARGIN changed to 0.25IN.
+NOTE: Option RIGHTMARGIN changed to 0.25IN.
+NOTE: Option TOPMARGIN changed to 0.25IN.
+NOTE: Option BOTTOMMARGIN changed to 0.25IN.
+187        ods rtf file="hr_table.rtf" style=journal bodytitle;
+188
+189        title bold j=center font= 'Times New Roman' height=12pt "Table" ;
+190
+191
+192        proc report data= surv_outcome nowindows split="*"
+193        style(report)=[frame=Void bordertopwidth=1pt bordertopcolor=black]
+194
+195        style(header)=[font_face="times new roman" font_size=11pt font_style=roman fontweight=bold]
+196
+197        style(column)=[font_face="times new roman" font_size=10pt] ;
+198
+199        	column label strata_2 strata_1 hr_ci p hrci_adjust p_adjust ;
+200        	define label/ '' style=[cellwidth=1.3in just=left];
+201        	define strata_1/ "trt1*(N = *[89.8%])" style=[cellwidth=1.2in just=center]; * order interested group first ;
+202        	define strata_2/ "trt2*(N= *[10.2%])" style=[cellwidth=1.25in just=center];
+203        	define hr_ci/ "Unadjusted HR*(95% CI)" style=[cellwidth=1.15in just=center];
+204        	define p/ 'P Value' style=[cellwidth=0.75in just=center];
+205        	define hrci_adjust/ "Adjusted HR*(95% CI)" style=[cellwidth=1.15in just=center];
+206        	define p_adjust/ "P Value" style=[cellwidth=0.75in just=center];
+207
+208        	compute label;
+209        	if label= " xxx" then call define(_row_,'style','style=[borderbottomwidth=1pt borderbottomcolor=black]');
+210        	endcomp;
+211
+212        	compute after / style=[just=l font_size=8pt font_face="times new roman" fontweight=medium] ;
+213         		line @1 'Models are adjusted for .';
+214         		line @1 '';
+215         	endcomp;
+216
+217        run ;
+NOTE: PROC REPORT data=WORK.SURV_OUTCOME
+
+NOTE: Character values have been converted to numeric values at the places given by: (Line):(Column).
+
+NOTE: There were 3 observations read from the data set WORK.SURV_OUTCOME.
+NOTE: PROC REPORT elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+218
+219        ods rtf close ;
+NOTE: ODS RTF: wrote report to /tmp/work/r_dbb67cb27e374b778ce6815806f9fe72/hr_table.rtf.

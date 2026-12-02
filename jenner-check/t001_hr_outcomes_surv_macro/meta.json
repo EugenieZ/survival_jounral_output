@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_hr_outcomes_surv_macro",
+  "source_file": "HR_outcomes.sas",
+  "source_blob_sha": "a39531de27873e0e6ae4c1d4804e7568438e1f04",
+  "source_commit": "29700d41f9e6d36b793006a2e3e93789dea6e119",
+  "notes": "Runs the %surv macro (LIFETEST, two PHREG models, ODS OUTPUT merge, PROC REPORT table) from HR_outcomes.sas on a 90-row mock cohort from autoexec.sas; the blank dataset names are filled with cathlab_stoke, the three outcomes are called, and the private PROC IMPORT and the RTF path are replaced."
+}
